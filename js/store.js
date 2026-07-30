@@ -97,6 +97,7 @@ const Store = (function() {
       };
       member.customReminders = member.customReminders || [];
       member.tags = member.tags || [];
+      member.giftRecords = member.giftRecords || [];
       data.members.push(member);
     }
     _save();
@@ -257,6 +258,75 @@ const Store = (function() {
     });
   }
 
+  // ========== 礼物记录（独立系统） ==========
+  function getGiftRecords(memberId) {
+    const m = getMember(memberId);
+    if (!m) return [];
+    return (m.giftRecords || []).slice().sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  function addGiftRecord(memberId, date, amount, note) {
+    const m = getMember(memberId);
+    if (!m) return null;
+    m.giftRecords = m.giftRecords || [];
+    const record = {
+      id: 'gift_' + Date.now() + '_' + Math.floor(Math.random() * 10000),
+      date: date || Utils.today(),
+      amount: parseFloat(amount) || 0,
+      note: note || '',
+      createdAt: new Date().toISOString()
+    };
+    m.giftRecords.push(record);
+    saveMember(m);
+    return record;
+  }
+
+  function deleteGiftRecord(memberId, recordId) {
+    const m = getMember(memberId);
+    if (!m || !m.giftRecords) return;
+    m.giftRecords = m.giftRecords.filter(r => r.id !== recordId);
+    saveMember(m);
+  }
+
+  function getGiftStats(range) {
+    const members = getAllMembers();
+    const now = new Date();
+    let startDate;
+    if (range === 'week') {
+      const day = now.getDay() || 7;
+      startDate = new Date(now);
+      startDate.setDate(now.getDate() - day + 1);
+    } else {
+      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+    }
+    startDate.setHours(0, 0, 0, 0);
+    const startStr = Utils.toDateStr(startDate);
+
+    let total = 0;
+    let count = 0;
+    const memberGifts = []; // {id, name, total, count}
+
+    members.forEach(m => {
+      let memberTotal = 0;
+      let memberCount = 0;
+      (m.giftRecords || []).forEach(r => {
+        if (r.date >= startStr) {
+          total += (r.amount || 0);
+          count++;
+          memberTotal += (r.amount || 0);
+          memberCount++;
+        }
+      });
+      if (memberTotal > 0) {
+        memberGifts.push({ id: m.id, name: m.nickname, total: memberTotal, count: memberCount });
+      }
+    });
+
+    memberGifts.sort((a, b) => b.total - a.total);
+
+    return { total, count, memberGifts };
+  }
+
   // ========== 关怀记录 ==========
   function addCareLog(entry) {
     const settings = _loadSettings();
@@ -288,7 +358,6 @@ const Store = (function() {
     const startStr = Utils.toDateStr(startDate);
 
     let interactionCount = 0;
-    let giftTotal = 0;
     let activeMembers = new Set();
     let newMembers = 0;
     let churnCount = 0;
@@ -305,12 +374,12 @@ const Store = (function() {
           interactionCount++;
           activeMembers.add(m.id);
           memberFreq[m.id] = (memberFreq[m.id] || 0) + 1;
-          if (l.gifts && l.gifts.length) {
-            l.gifts.forEach(g => { giftTotal += (g.value || 0); });
-          }
         }
       });
     });
+
+    // 礼物统计从独立系统获取
+    const giftData = getGiftStats(range);
 
     // 互动频率排名
     const freqRank = Object.entries(memberFreq)
@@ -323,7 +392,9 @@ const Store = (function() {
 
     return {
       interactionCount,
-      giftTotal,
+      giftTotal: giftData.total,
+      giftCount: giftData.count,
+      giftRank: giftData.memberGifts,
       activeMembers: activeMembers.size,
       newMembers,
       churnCount,
@@ -433,7 +504,6 @@ const Store = (function() {
             summary: '聊了他最近的面试准备，给他加油打气',
             importantThings: '他说下周三有终面，有点紧张',
             mood: '兴奋',
-            gifts: [{ name: '小心心', value: 5 }],
             nextFollowUp: '下周三面试后问结果',
             followUpDone: false,
             myNotes: '他今天状态不错，比之前更开朗了'
@@ -443,13 +513,16 @@ const Store = (function() {
             summary: '聊了天文摄影，他分享了一张银河照片',
             importantThings: '他最近买了新望远镜',
             mood: '开心',
-            gifts: [],
             nextFollowUp: '',
             followUpDone: true,
             myNotes: ''
           }
         ],
         lastInteraction: daysAgo(1),
+        giftRecords: [
+          { id: 'gr1', date: daysAgo(1), amount: 52, note: '刷了小心心和弹幕', createdAt: daysAgo(1) },
+          { id: 'gr2', date: daysAgo(5), amount: 18, note: '', createdAt: daysAgo(5) }
+        ],
         customReminders: [
           { id: 'r1', content: '周五晚上一起打游戏', datetime: daysAgo(-2) + 'T20:00', done: false, createdAt: daysAgo(7) }
         ]
@@ -489,13 +562,16 @@ const Store = (function() {
             summary: '聊了做甜品的趣事，她做了一个翻车的蛋糕',
             importantThings: '她说下周要再试一次',
             mood: '开心',
-            gifts: [{ name: '辣条', value: 10 }, { name: '小心心', value: 5 }],
             nextFollowUp: '下周问问蛋糕成功了没',
             followUpDone: false,
             myNotes: '她今天特别开心，笑了很多'
           }
         ],
         lastInteraction: daysAgo(2),
+        giftRecords: [
+          { id: 'gr3', date: daysAgo(2), amount: 66, note: '刷了辣条+小心心', createdAt: daysAgo(2) },
+          { id: 'gr4', date: daysAgo(4), amount: 30, note: '', createdAt: daysAgo(4) }
+        ],
         customReminders: []
       },
       {
@@ -533,13 +609,13 @@ const Store = (function() {
             summary: '简单打了招呼，没聊太多',
             importantThings: '',
             mood: '一般',
-            gifts: [],
             nextFollowUp: '',
             followUpDone: true,
             myNotes: '感觉他最近不太想说话'
           }
         ],
         lastInteraction: daysAgo(10),
+        giftRecords: [],
         customReminders: []
       },
       {
@@ -577,13 +653,15 @@ const Store = (function() {
             summary: '一起聊原神新版本，讨论了新角色',
             importantThings: '他说明天要考试，有点紧张',
             mood: '兴奋',
-            gifts: [{ name: '舰长', value: 138 }],
             nextFollowUp: '明天考完试安慰他',
             followUpDone: false,
             myNotes: '今天他刷了个大礼物，应该好好感谢'
           }
         ],
         lastInteraction: daysAgo(1),
+        giftRecords: [
+          { id: 'gr5', date: daysAgo(1), amount: 138, note: '刷了舰长', createdAt: daysAgo(1) }
+        ],
         customReminders: []
       }
     ];
@@ -602,6 +680,10 @@ const Store = (function() {
     addReminder,
     toggleReminderDone,
     deleteReminder,
+    getGiftRecords,
+    addGiftRecord,
+    deleteGiftRecord,
+    getGiftStats,
     getTodoList,
     addCareLog,
     getCareLog,

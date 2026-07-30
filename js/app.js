@@ -235,14 +235,12 @@ const App = (function() {
     const summary = val('log-summary');
     if (!summary) { toast('请输入互动内容'); return; }
 
-    const gifts = collectGifts();
     const log = {
       date: val('log-date') || Utils.today(),
       duration: val('log-duration'),
       summary: summary,
       importantThings: val('log-important'),
       mood: getChipVal('log-mood') || '',
-      gifts: gifts,
       nextFollowUp: val('log-followup'),
       followUpDone: false,
       myNotes: val('log-notes')
@@ -281,32 +279,59 @@ const App = (function() {
     }
   }
 
-  // ========== 礼物行 ==========
-  let giftRowIdx = 0;
-  function addGiftRow() {
-    giftRowIdx++;
-    const container = document.getElementById('gift-list');
-    const row = document.createElement('div');
-    row.className = 'flex gap-8 mb-8';
-    row.innerHTML = `
-      <input class="form-input" placeholder="礼物名称" style="flex:2;">
-      <input class="form-input" type="number" placeholder="价值" style="flex:1;">
-      <button class="btn btn-outline btn-sm" onclick="this.parentElement.remove()">×</button>
-    `;
-    container.appendChild(row);
+  // ========== 礼物登记 ==========
+  function openGiftForm(memberId) {
+    const m = Store.getMember(memberId);
+    const memberName = m ? m.nickname : '';
+    showModal({
+      title: '🎁 登记礼物 - ' + Utils.esc(memberName),
+      body: `
+        <div class="form-group">
+          <label class="form-label">日期</label>
+          <input type="date" class="form-input" id="gift-date" value="${Utils.today()}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">礼物金额（元） <span class="required">*</span></label>
+          <input type="number" class="form-input" id="gift-amount" placeholder="如：138" inputmode="decimal" autofocus>
+          <div class="form-hint">他今天刷了多少钱的礼物</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">备注（可选）</label>
+          <input class="form-input" id="gift-note" placeholder="如：刷了舰长、刷了小心心x10">
+        </div>
+      `,
+      actions: [
+        { text: '取消', cls: 'btn-outline', onClick: closeModal },
+        { text: '保存', cls: 'btn-primary', onClick: function() {
+          const amount = document.getElementById('gift-amount').value.trim();
+          if (!amount || parseFloat(amount) <= 0) { toast('请输入礼物金额'); return; }
+          Store.addGiftRecord(memberId,
+            document.getElementById('gift-date').value || Utils.today(),
+            amount,
+            document.getElementById('gift-note').value.trim()
+          );
+          closeModal();
+          toast('已登记礼物 ¥' + amount);
+          render();
+        }}
+      ]
+    });
   }
 
-  function collectGifts() {
-    const container = document.getElementById('gift-list');
-    const rows = container.querySelectorAll('.flex.gap-8');
-    const gifts = [];
-    rows.forEach(row => {
-      const inputs = row.querySelectorAll('input');
-      if (inputs.length >= 2 && inputs[0].value.trim()) {
-        gifts.push({ name: inputs[0].value.trim(), value: parseInt(inputs[1].value) || 0 });
-      }
+  function deleteGiftRecord(memberId, recordId) {
+    showModal({
+      title: '删除这条礼物记录？',
+      body: '',
+      actions: [
+        { text: '取消', cls: 'btn-outline', onClick: closeModal },
+        { text: '删除', cls: 'btn-danger', onClick: function() {
+          Store.deleteGiftRecord(memberId, recordId);
+          closeModal();
+          toast('已删除');
+          render();
+        }}
+      ]
     });
-    return gifts;
   }
 
   // ========== 提醒 ==========
@@ -633,7 +658,8 @@ const App = (function() {
     saveInteraction,
     deleteInteraction,
     markFollowUpDone,
-    addGiftRow,
+    openGiftForm,
+    deleteGiftRecord,
     openReminderForm,
     toggleReminder,
     deleteReminder,

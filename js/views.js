@@ -185,7 +185,7 @@ const Views = (function() {
       <div class="stat-card">
         <div class="stat-icon">🎁</div>
         <div class="stat-value">¥${stats.giftTotal}</div>
-        <div class="stat-label">礼物价值</div>
+        <div class="stat-label">礼物收入 (${stats.giftCount || 0}笔)</div>
       </div>
       <div class="stat-card">
         <div class="stat-icon">🆕</div>
@@ -207,6 +207,24 @@ const Views = (function() {
             <div class="list-item-desc">互动 ${item.count} 次</div>
           </div>
           <div class="text-sm text-muted">${levelEmoji(item.level)}</div>
+        </div>`;
+      });
+      html += `</div></div>`;
+    }
+
+    // 本周礼物排行
+    if (stats.giftRank && stats.giftRank.length > 0) {
+      html += `<div class="section-title"><span>本周礼物排行</span></div>`;
+      html += `<div class="card"><div class="rank-list">`;
+      stats.giftRank.slice(0, 5).forEach((item, idx) => {
+        const numCls = idx === 0 ? 'top1' : idx === 1 ? 'top2' : idx === 2 ? 'top3' : 'other';
+        html += `<div class="rank-item" onclick="App.openMember('${item.id}')">
+          <div class="rank-num ${numCls}">${idx + 1}</div>
+          <div class="list-item-info">
+            <div class="list-item-name">${Utils.esc(item.name)}</div>
+            <div class="list-item-desc">${item.count}笔礼物</div>
+          </div>
+          <div class="text-sm" style="color:var(--primary);font-weight:600;">¥${item.total}</div>
         </div>`;
       });
       html += `</div></div>`;
@@ -310,8 +328,11 @@ const Views = (function() {
     // 操作按钮
     html += `<div class="flex gap-8 mb-12">
       <button class="btn btn-primary btn-sm" style="flex:1;" onclick="App.openInteractionLog('${m.id}')">📝 记互动</button>
-      <button class="btn btn-soft btn-sm" style="flex:1;" onclick="App.openEditMember('${m.id}')">✏️ 编辑</button>
-      <button class="btn btn-outline btn-sm" onclick="App.openReminderForm('${m.id}')">⏰ 约定</button>
+      <button class="btn btn-soft btn-sm" style="flex:1;" onclick="App.openGiftForm('${m.id}')">🎁 登记礼物</button>
+    </div>
+    <div class="flex gap-8 mb-12">
+      <button class="btn btn-soft btn-sm" style="flex:1;" onclick="App.openEditMember('${m.id}')">✏️ 编辑档案</button>
+      <button class="btn btn-outline btn-sm" style="flex:1;" onclick="App.openReminderForm('${m.id}')">⏰ 添加约定</button>
     </div>`;
 
     // 基础信息
@@ -399,6 +420,29 @@ const Views = (function() {
     html += `<button class="btn btn-soft btn-sm btn-block mt-8" onclick="App.openReminderForm('${m.id}')">+ 添加约定</button>`;
     html += `</div>`;
 
+    // 礼物记录
+    const giftRecords = Store.getGiftRecords(m.id);
+    let giftTotalAll = giftRecords.reduce((s, r) => s + (r.amount || 0), 0);
+    html += `<div class="card">
+      <div class="card-title"><span class="icon-dot"></span>🎁 礼物记录 ${giftRecords.length ? '(' + giftRecords.length + '笔 · 累计¥' + giftTotalAll + ')' : ''}</div>`;
+    html += `<button class="btn btn-soft btn-sm btn-block mb-12" onclick="App.openGiftForm('${m.id}')">+ 登记今日礼物</button>`;
+    if (giftRecords.length === 0) {
+      html += `<p class="text-xs text-muted text-center">还没有礼物记录</p>`;
+    }
+    giftRecords.forEach(r => {
+      html += `<div class="log-entry">
+        <div class="le-header">
+          <span class="le-date">${Utils.formatDate(r.date)} · ¥${r.amount}</span>
+        </div>`;
+      if (r.note) {
+        html += `<div class="le-body"><p>${Utils.esc(r.note)}</p></div>`;
+      }
+      html += `<div class="flex gap-8 mt-8">
+        <button class="text-xs text-muted" onclick="App.deleteGiftRecord('${m.id}','${r.id}')">删除</button>
+      </div></div>`;
+    });
+    html += `</div>`;
+
     // 互动日志
     const interactions = m.interactions || [];
     html += `<div class="card">
@@ -428,10 +472,6 @@ const Views = (function() {
       </div>`;
     if (log.summary) html += `<div class="le-body"><p>${Utils.esc(log.summary)}</p></div>`;
     if (log.importantThings) html += `<div class="le-body"><span class="le-label">重要的事：</span><p>${Utils.esc(log.importantThings)}</p></div>`;
-    if (log.gifts && log.gifts.length) {
-      const giftsStr = log.gifts.map(g => Utils.esc(g.name) + (g.value ? '(¥' + g.value + ')' : '')).join('、');
-      html += `<div class="le-gift">🎁 ${giftsStr}</div>`;
-    }
     if (log.nextFollowUp && !log.followUpDone) {
       html += `<div class="le-followup">📌 待跟进：${Utils.esc(log.nextFollowUp)}</div>`;
     }
@@ -619,11 +659,6 @@ const Views = (function() {
         </div>
       </div>
       <div class="form-group">
-        <label class="form-label">收到礼物</label>
-        <div id="gift-list"></div>
-        <button class="btn btn-soft btn-sm" onclick="App.addGiftRow()">+ 添加礼物</button>
-      </div>
-      <div class="form-group">
         <label class="form-label">下次需要跟进的事</label>
         <input class="form-input" id="log-followup" placeholder="如：下周问他面试结果">
         <div class="form-hint">会自动同步到待办列表</div>
@@ -793,14 +828,14 @@ const Views = (function() {
       <div class="stat-grid">
         <div class="stat-card"><div class="stat-value">${weekStats.activeMembers}</div><div class="stat-label">互动会员</div></div>
         <div class="stat-card"><div class="stat-value">${weekStats.interactionCount}</div><div class="stat-label">互动次数</div></div>
-        <div class="stat-card"><div class="stat-value">¥${weekStats.giftTotal}</div><div class="stat-label">礼物价值</div></div>
+        <div class="stat-card"><div class="stat-value">¥${weekStats.giftTotal}</div><div class="stat-label">礼物收入 (${weekStats.giftCount||0}笔)</div></div>
         <div class="stat-card"><div class="stat-value">${weekStats.newMembers}</div><div class="stat-label">新增会员</div></div>
       </div>
       <div class="section-title"><span>本月</span></div>
       <div class="stat-grid">
         <div class="stat-card"><div class="stat-value">${monthStats.activeMembers}</div><div class="stat-label">互动会员</div></div>
         <div class="stat-card"><div class="stat-value">${monthStats.interactionCount}</div><div class="stat-label">互动次数</div></div>
-        <div class="stat-card"><div class="stat-value">¥${monthStats.giftTotal}</div><div class="stat-label">礼物价值</div></div>
+        <div class="stat-card"><div class="stat-value">¥${monthStats.giftTotal}</div><div class="stat-label">礼物收入 (${monthStats.giftCount||0}笔)</div></div>
         <div class="stat-card"><div class="stat-value">${monthStats.newMembers}</div><div class="stat-label">新增会员</div></div>
       </div>
       <div class="section-title"><span>本月互动频率 TOP5</span></div>
@@ -818,7 +853,25 @@ const Views = (function() {
         </div>
       </div>`;
     });
-    html += `</div></div>`;
+    html += `</div>`;
+    // 本月礼物排行
+    if (monthStats.giftRank && monthStats.giftRank.length > 0) {
+      html += `<div class="section-title"><span>本月礼物金额 TOP5</span></div>
+      <div class="rank-list">`;
+      monthStats.giftRank.slice(0, 5).forEach((item, idx) => {
+        const numCls = idx === 0 ? 'top1' : idx === 1 ? 'top2' : idx === 2 ? 'top3' : 'other';
+        html += `<div class="rank-item" onclick="App.openMember('${item.id}')">
+          <div class="rank-num ${numCls}">${idx + 1}</div>
+          <div class="list-item-info">
+            <div class="list-item-name">${Utils.esc(item.name)}</div>
+            <div class="list-item-desc">${item.count}笔 · ¥${item.total}</div>
+          </div>
+          <div class="text-sm" style="color:var(--primary);font-weight:600;">¥${item.total}</div>
+        </div>`;
+      });
+      html += `</div>`;
+    }
+    html += `</div>`;
 
     // 数据管理
     html += `<div class="card">
